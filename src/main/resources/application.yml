@@ -1,0 +1,31 @@
+server:
+  port: ${PORT:8080}
+  shutdown: graceful
+spring:
+  application:
+    name: device-investigation-queue
+  datasource:
+    url: jdbc:h2:file:${TASK_DB_PATH:./data/tasks};WRITE_DELAY=0;DB_CLOSE_ON_EXIT=FALSE;LOCK_TIMEOUT=3000
+    username: sa
+    password: ${TASK_DB_PASSWORD:}
+    hikari:
+      maximum-pool-size: 8
+      connection-timeout: 3000
+  sql:
+    init:
+      mode: always
+  lifecycle:
+    timeout-per-shutdown-phase: 15s
+mybatis:
+  configuration:
+    map-underscore-to-camel-case: true
+    arg-name-based-constructor-auto-mapping: true
+queue:
+  workers: 4
+  capacity: 32
+  max-outstanding: 200
+  max-attempts: 3
+  poll-ms: 100
+  retry-base-ms: 500
+  retry-max-ms: 10000
+  shutdown-ms: 5000
