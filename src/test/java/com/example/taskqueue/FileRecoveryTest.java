@@ -10,7 +10,7 @@ import org.springframework.context.ConfigurableApplicationContext;
 import static org.awaitility.Awaitility.await;
 import static org.junit.jupiter.api.Assertions.*;
 
-/** Close and reopen a real H2 file, with an intentionally abandoned RUNNING row. */
+/** 关闭后重开同一个真实 H2 文件，故意留下 RUNNING，验证启动时能恢复而不重复执行成功任务。 */
 class FileRecoveryTest {
     @TempDir Path directory;
     private ConfigurableApplicationContext open() {
@@ -31,7 +31,7 @@ class FileRecoveryTest {
             successId = submissions.submit(request("already-success")).taskId();
             await().atMost(Duration.ofSeconds(3)).until(() -> mapper.find(successId).status() == TaskStatus.SUCCEEDED);
             context.getBean(QueueEngine.class).stop();
-            submissions.startAccepting(); // Fixture: seed durable tasks while consumers are paused.
+            submissions.startAccepting(); // 测试准备：暂停消费者后写入持久化任务，便于精确构造恢复状态。
             abandonedId = submissions.submit(request("abandoned")).taskId();
             assertNotNull(store.claim(abandonedId));
             queuedId = submissions.submit(request("queued")).taskId();
@@ -41,7 +41,7 @@ class FileRecoveryTest {
                 store.fail(task, "transient fixture", "TRANSIENT_SYSTEM", true, 0);
                 await().atMost(Duration.ofSeconds(1)).until(() -> mapper.find(exhaustedId).nextAttemptAt() <= System.currentTimeMillis());
             }
-            assertNotNull(store.claim(exhaustedId)); // Last attempt abandoned: recovery must be terminal.
+            assertNotNull(store.claim(exhaustedId)); // 最后一次尝试仍未提交终态：按崩溃恢复规则应失败，避免无限尝试。
         }
         try (var context = open()) {
             var mapper = context.getBean(TaskMapper.class);

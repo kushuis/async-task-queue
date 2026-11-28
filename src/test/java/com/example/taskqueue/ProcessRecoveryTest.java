@@ -13,7 +13,7 @@ import org.springframework.boot.builder.SpringApplicationBuilder;
 import org.springframework.context.ConfigurableApplicationContext;
 import static org.junit.jupiter.api.Assertions.*;
 
-/** Real separate JVMs, SIGKILL-equivalent and SIGTERM on Unix. File IPC needs no listening port. */
+/** 启动真实独立 JVM，在 Unix 下验证强杀与正常终止；用文件标记同步，不需要监听端口。 */
 class ProcessRecoveryTest {
     @TempDir Path directory;
 
@@ -22,6 +22,7 @@ class ProcessRecoveryTest {
         try {
             process = launch("seed");
             waitForFile("seed.ready", process);
+            // 强杀不执行停机回写，验证数据库本身保留了任务。
             process.destroyForcibly();
             assertTrue(process.waitFor(5, TimeUnit.SECONDS));
 
@@ -29,6 +30,7 @@ class ProcessRecoveryTest {
             waitForFile("recovery.verified", process);
             waitForFile("graceful.ready", process);
             long start = System.nanoTime();
+            // 正常终止会触发 Spring 停机流程，确认在途任务可以退回预算。
             process.destroy();
             assertTrue(process.waitFor(5, TimeUnit.SECONDS));
             assertTrue(Duration.ofNanos(System.nanoTime() - start).toMillis() < 5000);
@@ -39,6 +41,7 @@ class ProcessRecoveryTest {
             assertTrue(Files.exists(directory.resolve("final.verified")), () -> log("final"));
         } finally {
             if (process != null && process.isAlive()) {
+                // 测试失败时也清理子进程，避免留下占用数据库文件的后台进程。
                 process.destroyForcibly();
                 process.waitFor(5, TimeUnit.SECONDS);
             }

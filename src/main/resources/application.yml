@@ -1,31 +1,45 @@
 server:
   port: ${PORT:8080}
+  # HTTP 服务采用优雅停机；业务队列的停止顺序由 QueueEngine 单独控制。
   shutdown: graceful
 spring:
   application:
     name: device-investigation-queue
   datasource:
+    # file 模式使重启后仍能读取任务；请固定启动目录或为 TASK_DB_PATH 配置绝对路径。
+    # WRITE_DELAY=0 减少提交后的延迟刷写窗口，但不等于能保证所有硬件上的断电持久性。
+    # 关闭 JVM 自动退出钩子，由 Spring 先停队列，再通过关闭数据源正常关闭 H2。
     url: jdbc:h2:file:${TASK_DB_PATH:./data/tasks};WRITE_DELAY=0;DB_CLOSE_ON_EXIT=FALSE;LOCK_TIMEOUT=3000
     username: sa
     password: ${TASK_DB_PASSWORD:}
     hikari:
+      # 这是数据库连接池容量，与工作线程数、业务队列容量是不同的限制。
       maximum-pool-size: 8
       connection-timeout: 3000
   sql:
     init:
+      # 每次启动执行 schema.sql；DDL 使用 IF NOT EXISTS，已存在的表不会被重建。
       mode: always
   lifecycle:
     timeout-per-shutdown-phase: 15s
 mybatis:
   configuration:
+    # 将数据库 snake_case 列名映射到 Java camelCase 字段；record 按构造参数名匹配。
     map-underscore-to-camel-case: true
     arg-name-based-constructor-auto-mapping: true
 queue:
+  # 固定消费者数量：同时执行调查的最大并行度。
   workers: 4
+  # 内存引用数上限，默认按 4 个线程 × 8 个引用配置。
   capacity: 32
+  # 数据库未完成任务上限，包括 QUEUED、RUNNING 和 RETRY_WAIT，满时返回 429。
   max-outstanding: 200
+  # 含第一次执行的预算；确认且回写成功的正常停机中断会退回本次尝试。
   max-attempts: 3
+  # 调度扫描间隔，单位毫秒；越小调度越及时，但数据库轮询开销也越大。
   poll-ms: 100
+  # 退避按指数增长并加入抖动；任务记录下次执行时间，不让工作线程等待退避。
   retry-base-ms: 500
   retry-max-ms: 10000
+  # 给在途任务正常完成的等待预算，超时后再发出协作中断。
   shutdown-ms: 5000

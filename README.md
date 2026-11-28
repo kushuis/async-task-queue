@@ -4,6 +4,20 @@
 
 技术：Java 17+、Spring Boot 3.4.3、MyBatis 3.0.4、H2 文件模式、JDK `ReentrantLock` / `Condition` / `TreeSet` / `ThreadPoolExecutor`。无消息队列中间件。
 
+## 建议阅读顺序
+
+源码已补充中文注释，建议先沿着一次任务的完整链路阅读，再看故障测试。
+
+| 顺序 | 文件 | 重点理解 |
+| --- | --- | --- |
+| 1 | [Task](src/main/java/com/example/taskqueue/Task.java)、[SubmitRequest](src/main/java/com/example/taskqueue/SubmitRequest.java) | 任务字段、尝试次数、排队时间、业务键与输入摘要 |
+| 2 | [TaskController](src/main/java/com/example/taskqueue/TaskController.java)、[TaskSubmissionService](src/main/java/com/example/taskqueue/TaskSubmissionService.java) | 提交入口、幂等、准入锁、429 背压、接收成功边界 |
+| 3 | [QueueEngine](src/main/java/com/example/taskqueue/QueueEngine.java) | 按 start → dispatch → consume → stop 阅读启动、调度、执行及停机 |
+| 4 | [BoundedPriorityQueue](src/main/java/com/example/taskqueue/BoundedPriorityQueue.java) | 排序、硬容量、锁、条件变量和替换引用 |
+| 5 | [TaskStore](src/main/java/com/example/taskqueue/TaskStore.java)、[TaskMapper](src/main/java/com/example/taskqueue/TaskMapper.java) | 事务原子性、条件认领、旧尝试保护与停机退回 |
+| 6 | [RetryPolicy](src/main/java/com/example/taskqueue/RetryPolicy.java)、[SimulatedInvestigator](src/main/java/com/example/taskqueue/SimulatedInvestigator.java) | 失败分类、指数退避、抖动和模拟耗时 |
+| 7 | [QueueIntegrationTest](src/test/java/com/example/taskqueue/QueueIntegrationTest.java)、[WorkerRecoveryTest](src/test/java/com/example/taskqueue/WorkerRecoveryTest.java)、[ProcessRecoveryTest](src/test/java/com/example/taskqueue/ProcessRecoveryTest.java) | 对照具体故障看断言，理解代码如何证明并发、事务与恢复行为 |
+
 ## 快速启动
 
 需要 JDK 17 或以上。首次运行 Maven Wrapper 需要网络下载 Maven 和依赖；无需预装 Maven。

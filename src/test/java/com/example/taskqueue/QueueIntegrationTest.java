@@ -19,6 +19,7 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
+/** 联合验证接口、真实文件库、调度线程和消费者；每项测试前清理数据并重新启动队列。 */
 @SpringBootTest(properties = {"queue.workers=2", "queue.capacity=3", "queue.max-outstanding=8",
         "queue.poll-ms=20", "queue.retry-base-ms=100", "queue.retry-max-ms=200", "queue.shutdown-ms=100"})
 @AutoConfigureMockMvc
@@ -120,6 +121,7 @@ class QueueIntegrationTest {
         assertEquals(429, full.status());
         assertNull(mapper.findByBusinessKey("overflow"));
     }
+    // 同时放行多个提交线程，检查容量检查与事务插入之间没有并发超收窗口。
     @Test void parallelAdmissionNeverExceedsOutstandingLimit() throws Exception {
         pauseConsumers();
         var pool = Executors.newFixedThreadPool(16);
@@ -159,6 +161,7 @@ class QueueIntegrationTest {
             assertEquals(1, mapper.totals().claimCount());
         } finally { pool.shutdownNow(); }
     }
+    // 人为制造结果主键冲突，证明“状态更新成功但结果插入失败”时整个事务都会回滚。
     @Test void resultWriteFailureRollsBackSuccessStatus() {
         pauseConsumers();
         String id = submissions.submit(request("atomic", 0, 0, FailureMode.NONE)).taskId();

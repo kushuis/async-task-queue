@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Real HTTP + SIGKILL/SIGTERM acceptance test. No third-party Python dependencies."""
+"""通过真实 HTTP 和独立 JAR 进程验证强杀、正常停机及恢复；仅使用 Python 标准库。"""
 import json
 import os
 from pathlib import Path
@@ -74,7 +74,7 @@ def main():
             wait(lambda: status(running)['status'] == 'RUNNING')
             queued = submit('process-queued', work=10)
             assert status(queued)['status'] == 'QUEUED'
-            process.kill()  # SIGKILL: no shutdown hook can run.
+            process.kill()  # 强杀：没有机会执行停机钩子，直接验证持久化后的恢复能力。
             process.wait(timeout=5)
             start()
             for task_id in (retry, running, queued):
@@ -90,6 +90,7 @@ def main():
             interrupted = submit('process-shutdown', work=1200)
             wait(lambda: status(interrupted)['status'] == 'RUNNING')
             began = time.monotonic()
+            # 正常终止：验证停机回写，并确认恢复执行没有额外消耗尝试预算。
             process.send_signal(signal.SIGTERM)
             process.wait(timeout=8)
             assert time.monotonic() - began < 8

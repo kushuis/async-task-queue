@@ -50,7 +50,7 @@ class BoundedPriorityQueueTest {
                 }));
             }
             for (int c = 0; c < 4; c++) executor.submit(() -> {
-                try { while (queue.take() != null) { /* drain */ } }
+                try { while (queue.take() != null) { /* 持续取出队列引用，模拟多个消费者 */ } }
                 catch (InterruptedException interrupted) { Thread.currentThread().interrupt(); }
             });
             for (Future<?> future : futures) future.get(5, TimeUnit.SECONDS);

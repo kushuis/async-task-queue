@@ -14,9 +14,11 @@ import org.springframework.context.annotation.Primary;
 import static org.awaitility.Awaitility.await;
 import static org.junit.jupiter.api.Assertions.*;
 
+/** 故障回归：覆盖意外中断、未知异常和计划停机；单消费者更容易暴露“循环退出无人消费”。 */
 class WorkerRecoveryTest {
     @TempDir Path directory;
 
+    // 仅测试替换处理器：记录真实执行线程以便中断，并可注入带明确原因的未知异常。
     static class InvestigatorProbe extends SimulatedInvestigator {
         final AtomicReference<Thread> consumer = new AtomicReference<>();
         @Override public String investigate(Task task) throws InterruptedException {
@@ -86,6 +88,7 @@ class WorkerRecoveryTest {
             assertEquals(TaskStatus.SUCCEEDED, finished(mapper, submit(context, "after-error", "UPLOAD", 0)).status());
         }
     }
+    // 尝试上限设为 1：若停机仍消耗预算，重启后就会永久失败，这能直接验证退回逻辑。
     @Test void gracefulStopRefundsInterruptedAttemptAndRestartsWithSingleAttemptBudget() {
         String id;
         try (var context = open(1)) {

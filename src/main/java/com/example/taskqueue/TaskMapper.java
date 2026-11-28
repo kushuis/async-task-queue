@@ -3,6 +3,7 @@ package com.example.taskqueue;
 import java.util.List;
 import org.apache.ibatis.annotations.*;
 
+/** MyBatis 持久化接口。重点看更新语句的 WHERE 条件：状态和尝试次数共同校验执行权。 */
 @Mapper
 public interface TaskMapper {
     @Select("SELECT * FROM tasks WHERE id=#{id}")
@@ -21,15 +22,19 @@ public interface TaskMapper {
         """)
     void insert(Task task);
 
+    // 已成功/失败的历史记录不计入积压容量；等待重试的任务仍计入。
     @Select("SELECT COUNT(*) FROM tasks WHERE status IN ('QUEUED','RUNNING','RETRY_WAIT')")
     long countOutstanding();
 
+    // 只调度已到期任务：优先级降序，创建时间升序；LIMIT 限制每轮读取量。
     @Select("""
         SELECT * FROM tasks WHERE status IN ('QUEUED','RETRY_WAIT') AND next_attempt_at<=#{now}
         ORDER BY priority DESC, created_at, id LIMIT #{limit}
         """)
     List<Task> findReady(@Param("now") long now, @Param("limit") int limit);
 
+    // 用单条条件 UPDATE 实现数据库认领：返回 1 才取得执行权；返回 0 说明引用已失效。
+    // 等待时长从 ready_at 算起，重试的退避阶段不计入排队时长。
     @Update("""
         UPDATE tasks SET status='RUNNING', attempts=attempts+1, started_at=#{now}, updated_at=#{now},
           queue_wait_ms=queue_wait_ms+GREATEST(0,#{now}-ready_at)
@@ -44,6 +49,7 @@ public interface TaskMapper {
     @Select("SELECT content FROM task_results WHERE task_id=#{id}")
     String result(String id);
 
+    // 除状态外还比较 attempts，避免旧尝试的迟到更新覆盖新尝试；事务由 TaskStore 负责。
     @Update("""
         UPDATE tasks SET status='SUCCEEDED', updated_at=#{now}, last_error=NULL, error_category=NULL,
           processing_ms=processing_ms+#{duration}, completed_attempts=completed_attempts+1
@@ -52,6 +58,7 @@ public interface TaskMapper {
     int succeed(@Param("id") String id, @Param("attempt") int attempt,
                 @Param("duration") long duration, @Param("now") long now);
 
+    // 失败或等待重试都更新原记录；不额外插入新任务，不放大容量压力。
     @Update("""
         UPDATE tasks SET status=#{status}, updated_at=#{now}, next_attempt_at=#{next}, ready_at=#{next},
           last_error=#{reason}, error_category=#{category}, processing_ms=processing_ms+#{duration},
@@ -65,6 +72,7 @@ public interface TaskMapper {
     @Select("SELECT * FROM tasks WHERE status='RUNNING'")
     List<Task> findRunning();
 
+    // 结果不确定的恢复仍受次数上限限制；最后一次尝试遗留的 RUNNING 会进入 FAILED。
     @Update("""
         UPDATE tasks SET status=CASE WHEN attempts>=max_attempts THEN 'FAILED' ELSE 'RETRY_WAIT' END,
           next_attempt_at=#{next}, ready_at=#{next}, updated_at=#{now},
@@ -75,6 +83,8 @@ public interface TaskMapper {
     int recover(@Param("id") String id, @Param("attempt") int attempt,
                 @Param("now") long now, @Param("next") long next);
 
+    // 正常停机中断：退回本次认领及其排队统计，但保留之前的尝试和耗时。
+    // 只能在原消费者确定停止本次执行后使用，否则退回次数可能让旧执行与新执行混淆。
     @Update("""
         UPDATE tasks SET status='RETRY_WAIT', attempts=attempts-1,
           queue_wait_ms=GREATEST(0,queue_wait_ms-GREATEST(0,started_at-ready_at)),
@@ -89,6 +99,7 @@ public interface TaskMapper {
     @Select("SELECT status, COUNT(*) AS count FROM tasks GROUP BY status")
     List<StatusCount> counts();
 
+    // 从任务表汇总的累计口径，重启仍可查询；计划停机已退回的尝试不计入 claimCount。
     record Totals(long successCount, long failureCount, long retryCount, long recoveryCount,
                   long claimCount, long completedAttempts, long queueWaitMs, long processingMs) {}
     @Select("""

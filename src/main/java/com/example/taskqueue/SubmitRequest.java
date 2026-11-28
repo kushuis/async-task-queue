@@ -5,10 +5,11 @@ import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.HexFormat;
 
-/** failFirstAttempts and failureMode are deterministic fault injection, not real model calls. */
+/** 提交参数；failFirstAttempts 和 failureMode 是确定性故障注入，便于学习和测试，不调用真实模型。 */
 public record SubmitRequest(String businessKey, String deviceId, String anomalyType,
                             int priority, long workMs, int failFirstAttempts, FailureMode failureMode) {
     public SubmitRequest normalized() {
+        // 先去掉首尾空白，再校验最终值，避免“原输入非空，归一化后却为空”仍然入库。
         String key = normalizeText(businessKey);
         String device = normalizeText(deviceId);
         String anomaly = normalizeText(anomalyType);
@@ -26,13 +27,15 @@ public record SubmitRequest(String businessKey, String deviceId, String anomalyT
     }
 
     private static String normalizeText(String value) { return value == null ? null : value.strip(); }
+    // 拒绝控制字符，避免空字符等非法业务键进入数据库；普通中文字符不受影响。
     private static boolean validText(String value, int maxLength) {
         return value != null && !value.isBlank() && value.length() <= maxLength
                 && value.codePoints().noneMatch(Character::isISOControl);
     }
 
     public String fingerprint() {
-        // Length prefixes avoid ambiguous concatenation of user-controlled strings.
+        // 字符串加长度前缀，避免不同字段组合拼接成同一串文本。
+        // 摘要包含业务输入及模拟参数；businessKey 本身用于查找，不需要重复放入摘要。
         String canonical = part(deviceId) + part(anomalyType) + priority + ":" + workMs
                 + ":" + failFirstAttempts + ":" + failureMode.name();
         try {

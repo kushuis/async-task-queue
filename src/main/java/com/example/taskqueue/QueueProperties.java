@@ -2,6 +2,7 @@ package com.example.taskqueue;
 
 import org.springframework.boot.context.properties.ConfigurationProperties;
 
+/** 绑定 application.yml 中的 queue 配置；启动时校验，避免非法容量或退避参数运行到一半才报错。 */
 @ConfigurationProperties("queue")
 public record QueueProperties(int workers, int capacity, int maxOutstanding, int maxAttempts,
                               long pollMs, long retryBaseMs, long retryMaxMs, long shutdownMs) {

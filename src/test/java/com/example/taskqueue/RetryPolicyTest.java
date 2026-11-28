@@ -3,6 +3,7 @@ package com.example.taskqueue;
 import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
+/** 验证退避范围与输入边界，不依赖随机结果恰好取到某个具体值。 */
 class RetryPolicyTest {
     @Test void exponentialDelayHasJitterAndHardCap() {
         var policy = new RetryPolicy(new QueueProperties(1, 4, 10, 3, 20, 100, 800, 100));

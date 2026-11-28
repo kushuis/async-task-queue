@@ -4,12 +4,14 @@ import java.util.UUID;
 import java.util.concurrent.locks.ReentrantLock;
 import org.springframework.stereotype.Service;
 
+/** 接收入口：参数校验 → 准入锁 → 幂等检查 → 容量判断 → 事务落库 → 返回任务 ID。 */
 @Service
 public class TaskSubmissionService {
     private final TaskMapper mapper;
     private final TaskStore store;
     private final QueueProperties config;
-    // Single-instance H2 file mode: serialize admission, including the insert transaction commit.
+    // 单实例 H2 文件模式下，把“容量检查 + 插入事务提交”串行化，避免并发请求超收。
+    // 这是进程内锁，不能直接用于多实例共享数据库的场景。
     private final ReentrantLock admission = new ReentrantLock();
     private volatile boolean accepting;
 
@@ -22,17 +24,20 @@ public class TaskSubmissionService {
 
     public Receipt submit(SubmitRequest input) {
         SubmitRequest request = input.normalized();
-        // Do not hold servlet threads waiting indefinitely for the admission gate.
+        // 准入锁繁忙时立即返回 429，不让大量 HTTP 请求线程排队等锁，这也是一种背压。
         if (!admission.tryLock()) throw new ApiException(429, "ADMISSION_BUSY", "Admission busy; retry with the same businessKey");
         try {
             if (!accepting) throw new ApiException(503, "NOT_ACCEPTING", "Service is starting or shutting down");
+            // 先查幂等键，再判断容量：积压已满时，同一请求重放仍能返回原任务 ID。
             Task previous = mapper.findByBusinessKey(request.businessKey());
             if (previous != null) {
+                // 同键但参数不同属于业务冲突；不能悄悄复用另一份输入对应的任务。
                 if (!previous.fingerprint().equals(request.fingerprint())) {
                     throw new ApiException(409, "IDEMPOTENCY_CONFLICT", "businessKey already used with a different payload");
                 }
                 return new Receipt(previous.id(), previous.status(), true);
             }
+            // 容量包括排队、运行和等待重试；重试复用原记录，不额外占一个任务名额。
             if (mapper.countOutstanding() >= config.maxOutstanding()) {
                 throw new ApiException(429, "BACKLOG_FULL", "Outstanding task limit reached; retry later with the same businessKey");
             }
@@ -41,7 +46,8 @@ public class TaskSubmissionService {
                     request.deviceId(), request.anomalyType(), request.priority(), request.workMs(),
                     request.failFirstAttempts(), request.failureMode(), TaskStatus.QUEUED, 0, config.maxAttempts(),
                     now, now, now, null, now, null, null, 0, 0, 0, 0);
-            store.insert(task); // Proxy returns only after transaction commit. Never enqueue before commit.
+            store.insert(task); // Spring 事务代理提交成功后才返回，这就是“接收成功”的持久化边界。
+            // 不等待调查执行；即使此时进程退出，调度器重启后也能从数据库找到任务。
             return new Receipt(task.id(), task.status(), false);
         } finally {
             admission.unlock();
