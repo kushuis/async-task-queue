@@ -11,7 +11,7 @@
 | 自实现队列、不引入队列中间件 | TreeSet + ReentrantLock + Condition；固定消费者池 |
 | 优先级 | 数值越高越优先；队列满时替换最低优先级引用，磁盘记录保留 |
 | 快速返回任务 ID、重复提交规则 | 提交不等待执行；同键同输入返回原 ID，不同输入409 |
-| 自身失败与系统异常分类 | BUSINESS / TRANSIENT_SYSTEM / PERMANENT_SYSTEM / SYSTEM_RECOVERY |
+| 自身失败与系统异常分类 | BUSINESS / TRANSIENT_SYSTEM / PERMANENT_SYSTEM / UNEXPECTED_SYSTEM / SYSTEM_RECOVERY / GRACEFUL_SHUTDOWN |
 | 次数上限、退避、死信/失败与原因 | 同一条任务，指数退避加抖动，最多3次，FAILED含原因 |
 | 重试不得无限放大压力 | 同一ID和容量名额，持久化到期时间，不创建无限延迟任务 |
 | 状态、结果、失败原因、重试次数 | GET /api/tasks/{id}、/{id}/result |

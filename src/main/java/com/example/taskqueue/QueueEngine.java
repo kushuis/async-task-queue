@@ -91,22 +91,43 @@ public class QueueEngine implements SmartLifecycle {
                 activeWorkers.incrementAndGet();
                 long start = System.nanoTime();
                 try {
-                    String result = investigator.investigate(task);
+                    String result;
+                    try {
+                        result = investigator.investigate(task);
+                    } catch (SimulatedInvestigator.TaskFailure failure) {
+                        store.fail(task, failure.getMessage(), failure.category(), failure.retryable(), elapsedMs(start));
+                        log.warn("Task execution failed: id={}, attempt={}, category={}", id, task.attempts(), failure.category());
+                        continue;
+                    } catch (InterruptedException interrupted) {
+                        Thread.interrupted(); // A live consumer must not carry a stale interrupt into take().
+                        if (!running) {
+                            store.requeueAfterShutdown(task);
+                            Thread.currentThread().interrupt();
+                            return;
+                        }
+                        store.fail(task, "Execution interrupted: " + interrupted.getMessage(),
+                                "TRANSIENT_SYSTEM", true, elapsedMs(start));
+                        log.warn("Unexpected task interruption: id={}; consumer continues", id);
+                        continue;
+                    } catch (RuntimeException exception) {
+                        store.fail(task, exception.getClass().getSimpleName() + ": " + exception.getMessage(),
+                                "UNEXPECTED_SYSTEM", false, elapsedMs(start));
+                        log.error("Unexpected execution error: id={}", id, exception);
+                        continue;
+                    }
+                    // Storage errors are outcome-uncertain, not permanent execution failures.
                     store.succeed(task, result, elapsedMs(start));
                     log.info("Task succeeded: id={}, attempt={}", id, task.attempts());
-                } catch (SimulatedInvestigator.TaskFailure failure) {
-                    store.fail(task, failure.getMessage(), failure.category(), failure.retryable(), elapsedMs(start));
-                    log.warn("Task execution failed: id={}, attempt={}, category={}", id, task.attempts(), failure.category());
-                } catch (InterruptedException interrupted) {
-                    // Do not pretend to have a result. The durable RUNNING row is recovered below/on restart.
-                    Thread.currentThread().interrupt();
-                    return;
                 } finally {
                     activeWorkers.decrementAndGet();
                 }
             } catch (InterruptedException interrupted) {
-                Thread.currentThread().interrupt();
-                return;
+                if (!running) {
+                    Thread.currentThread().interrupt();
+                    return;
+                }
+                Thread.interrupted();
+                log.warn("Idle consumer interrupted; continuing to consume");
             } catch (RuntimeException exception) {
                 // Covers transaction failures and unknown execution errors. Orphan sweep is bounded by maxAttempts.
                 log.error("Worker failed: id={}; uncommitted RUNNING task will be recovered", id, exception);

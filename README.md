@@ -98,13 +98,15 @@ flowchart TD
 | `queue.workers` | 4 | 固定工作线程数 |
 | `queue.capacity` | 32 | 内存队列最大引用数 |
 | `queue.max-outstanding` | 200 | QUEUED + RUNNING + RETRY_WAIT 上限 |
-| `queue.max-attempts` | 3 | 含第一次的最大认领次数 |
+| `queue.max-attempts` | 3 | 含第一次的最大尝试次数；确认的正常停机中断不消耗预算 |
 | `queue.poll-ms` | 100 | 扫描到期任务和孤立 RUNNING 的间隔 |
 | `queue.retry-base-ms` | 500 | 初始退避上限 |
 | `queue.retry-max-ms` | 10000 | 指数退避硬上限 |
 | `queue.shutdown-ms` | 5000 | 在途任务的正常等待预算 |
 
 停止后再允许最多 1 秒协作中断收敛、最多 1 秒等待调度线程，随后执行短数据库恢复事务；不宣称任意失去响应的外部 SDK 都能被安全强停。当前模拟器使用可中断 `sleep`，已通过限时停机测试。
+
+正常停机中断的任务在原消费者退出前写回待执行状态，并退回本次尝试及排队统计；若该事务未成功提交，则重启按崩溃恢复规则处理。意外中断会按预算重试并保留消费循环，未知执行异常保存真实原因后直接失败。
 
 数据源连接池默认 8；参数非法时启动失败。`PORT` 可改端口，`TASK_DB_PATH` 可改文件路径，`TASK_DB_PASSWORD` 可改数据库密码。更改密码时应使用新数据库或先完成数据库密码迁移。
 

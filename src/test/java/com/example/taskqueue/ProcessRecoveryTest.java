@@ -113,7 +113,7 @@ class ProcessRecoveryTest {
                     String graceful = read(dir, "ids.properties").getProperty("graceful");
                     until(() -> mapper.find(graceful).status() == TaskStatus.SUCCEEDED);
                     Task recovered = mapper.find(graceful);
-                    check(recovered.attempts() == 2 && recovered.recoveryCount() == 1, "graceful recovery");
+                    check(recovered.attempts() == 1 && recovered.retryCount() == 0 && recovered.recoveryCount() == 1, "graceful recovery");
                     check(mapper.countOutstanding() == 0 && mapper.totals().successCount() == 4, "durable metrics");
                     Files.writeString(dir.resolve("final.verified"), "PASS");
                 }

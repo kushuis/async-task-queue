@@ -50,6 +50,14 @@ public class TaskStore {
         return mapper.recover(task.id(), task.attempts(), now, now + retryPolicy.delayMs(task.attempts()));
     }
 
+    /** Only called by the interrupted owner before it exits; crash recovery still charges attempts. */
+    @Transactional
+    public void requeueAfterShutdown(Task task) {
+        if (mapper.requeueAfterShutdown(task.id(), task.attempts(), System.currentTimeMillis()) != 1) {
+            throw new IllegalStateException("Lost task ownership: " + task.id());
+        }
+    }
+
     public List<Task> running() { return mapper.findRunning(); }
     private static String truncate(String value) {
         if (value == null) return "Unknown failure";

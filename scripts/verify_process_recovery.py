@@ -96,7 +96,7 @@ def main():
             start()
             wait(lambda: status(interrupted)['status'] == 'SUCCEEDED')
             assert status(interrupted)['recoveryCount'] == 1
-            assert status(interrupted)['attempts'] == 2
+            assert status(interrupted)['attempts'] == 1
             metrics = call('/metrics')
             assert metrics['outstanding'] == 0
             assert metrics['successCount'] == 4

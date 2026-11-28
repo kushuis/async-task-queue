@@ -175,11 +175,13 @@ class QueueIntegrationTest {
         engine.stop();
         assertTrue(TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - start) < 2500);
         assertEquals(TaskStatus.RETRY_WAIT, mapper.find(id).status());
+        assertEquals(0, mapper.find(id).attempts());
         assertEquals(503, assertThrows(ApiException.class,
                 () -> submissions.submit(request("after-stop", 0, 0, FailureMode.NONE))).status());
         engine.start();
         assertEquals(TaskStatus.SUCCEEDED, finished(id).status());
         assertEquals(1, mapper.find(id).recoveryCount());
+        assertEquals(1, mapper.find(id).attempts());
     }
     @Test void backlogLargerThanMemoryQueueDrainsWithoutDuplicateExecution() throws Exception {
         for (int i = 0; i < 60; i++) {

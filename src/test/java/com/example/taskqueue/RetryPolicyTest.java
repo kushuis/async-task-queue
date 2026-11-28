@@ -26,4 +26,16 @@ class RetryPolicyTest {
         assertThrows(ApiException.class, () -> new SubmitRequest("key", "device", "event", 10, 0, 0, null).normalized());
         assertThrows(ApiException.class, () -> new SubmitRequest("key", "device", "event", 1, 0, 1, null).normalized());
     }
+    @Test void normalizedTextIsValidatedAndControlCharactersAreRejected() {
+        for (String invalid : new String[]{"\u0000", "device\u0000", "\u2003 \u2003"}) {
+            assertThrows(ApiException.class, () -> new SubmitRequest(invalid, "device", "event", 0, 0, 0, null).normalized());
+            assertThrows(ApiException.class, () -> new SubmitRequest("key", invalid, "event", 0, 0, 0, null).normalized());
+            assertThrows(ApiException.class, () -> new SubmitRequest("key", "device", invalid, 0, 0, 0, null).normalized());
+        }
+        var normalized = new SubmitRequest("\u2003key\u2003", " device ", " event ", 0, 0, 0, null).normalized();
+        assertEquals("key", normalized.businessKey());
+        assertEquals("device", normalized.deviceId());
+        assertEquals("event", normalized.anomalyType());
+    }
+
 }

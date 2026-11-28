@@ -75,6 +75,16 @@ public interface TaskMapper {
     int recover(@Param("id") String id, @Param("attempt") int attempt,
                 @Param("now") long now, @Param("next") long next);
 
+    @Update("""
+        UPDATE tasks SET status='RETRY_WAIT', attempts=attempts-1,
+          queue_wait_ms=GREATEST(0,queue_wait_ms-GREATEST(0,started_at-ready_at)),
+          next_attempt_at=#{now}, ready_at=#{now}, started_at=NULL, updated_at=#{now},
+          last_error='Execution paused for graceful shutdown; resume without charging an attempt',
+          error_category='GRACEFUL_SHUTDOWN', recovery_count=recovery_count+1
+        WHERE id=#{id} AND status='RUNNING' AND attempts=#{attempt} AND attempts>0
+        """)
+    int requeueAfterShutdown(@Param("id") String id, @Param("attempt") int attempt, @Param("now") long now);
+
     record StatusCount(TaskStatus status, long count) {}
     @Select("SELECT status, COUNT(*) AS count FROM tasks GROUP BY status")
     List<StatusCount> counts();
