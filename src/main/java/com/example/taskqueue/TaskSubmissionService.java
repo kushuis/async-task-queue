@@ -1,6 +1,7 @@
 package com.example.taskqueue;
 
 import java.util.UUID;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.locks.ReentrantLock;
 import org.springframework.stereotype.Service;
 
@@ -24,8 +25,16 @@ public class TaskSubmissionService {
 
     public Receipt submit(SubmitRequest input) {
         SubmitRequest request = input.normalized();
-        // 准入锁繁忙时立即返回 429，不让大量 HTTP 请求线程排队等锁，这也是一种背压。
-        if (!admission.tryLock()) throw new ApiException(429, "ADMISSION_BUSY", "Admission busy; retry with the same businessKey");
+        // 短暂竞争时最多等待 500 毫秒；超时仍返回 429，避免请求线程无限等锁。
+        try {
+            if (!admission.tryLock(500, TimeUnit.MILLISECONDS)) {
+                throw new ApiException(429, "ADMISSION_BUSY", "Admission busy; retry with the same businessKey");
+            }
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+            throw new ApiException(503, "ADMISSION_INTERRUPTED", "Admission wait interrupted; retry with the same businessKey");
+        }
+        // 只有成功取得锁才进入此 try-finally，超时或中断时不能 unlock。
         try {
             if (!accepting) throw new ApiException(503, "NOT_ACCEPTING", "Service is starting or shutting down");
             // 先查幂等键，再判断容量：积压已满时，同一请求重放仍能返回原任务 ID。
